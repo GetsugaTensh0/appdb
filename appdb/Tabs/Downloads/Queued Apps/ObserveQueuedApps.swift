@@ -42,6 +42,9 @@ class ObserveQueuedApps {
         let app = RequestedApp(type: type, linkId: linkId, name: name, image: image, bundleId: bundleId, status: "Waiting...".localized(), commandUuid: commandUuid, installationType: installationType)
         requestedApps.insert(app, at: 0)
 
+        // Render the new row immediately; don't wait for the first status poll.
+        onUpdate?(requestedApps)
+
         if timer == nil {
             updateAppsStatus()
             timer = Timer.scheduledTimer(timeInterval: 2, target: self, selector: #selector(self.updateAppsStatus), userInfo: nil, repeats: true)
@@ -83,6 +86,7 @@ class ObserveQueuedApps {
     func updateStatus(linkId: String, status: String) {
         if let index = requestedApps.firstIndex(where: { $0.linkId == linkId || $0.commandUuid == linkId }) {
             self.requestedApps[index].status = status
+            onUpdate?(requestedApps)
         }
     }
 
@@ -129,7 +133,9 @@ class ObserveQueuedApps {
     }
 
     private func ingest(_ items: [DeviceStatusItem]) {
-        guard !items.isEmpty else { return }
+        // An empty poll is normal right after queueing; keep the existing rows
+        // on screen (with their "Waiting..." status) instead of blanking them.
+        guard !items.isEmpty else { onUpdate?(requestedApps); return }
         let apps = requestedApps
         for app in apps {
             let matches = matchingItems(for: app, in: items)
@@ -224,14 +230,18 @@ class ObserveQueuedApps {
     private func offerInstall(from item: DeviceStatusItem, app: RequestedApp) {
         let key = item.uuid.isEmpty ? app.linkId : item.uuid
         guard !promptedUUIDs.contains(key) else { return }
-        promptedUUIDs.append(key)
 
         var ready = app
         ready.manifestUri = item.manifestUri
         DispatchQueue.main.async {
+            // Only mark the prompt as shown once we actually have a presenter.
+            // Otherwise a poll that lands while backgrounded/mid-transition would
+            // silently consume it and the user would never see the popup.
             guard let host = UIApplication.topViewController() else {
                 return
             }
+            guard !self.promptedUUIDs.contains(key) else { return }
+            self.promptedUUIDs.append(key)
             let alert = UIAlertController(
                 title: "Ready to install".localized(),
                 message: "%@ has been signed. Tap Install to show the iOS install popup.".localizedFormat(app.name),

@@ -44,6 +44,11 @@ class QueuedApps: LoadingCollectionView {
         ObserveQueuedApps.shared.onUpdate = { [unowned self] apps in
             self.updateCollection(with: apps)
         }
+
+        // Show apps already queued (e.g. an install started from Details) right away.
+        if !ObserveQueuedApps.shared.requestedApps.isEmpty {
+            updateCollection(with: ObserveQueuedApps.shared.requestedApps)
+        }
     }
 
     // MARK: - Update source
