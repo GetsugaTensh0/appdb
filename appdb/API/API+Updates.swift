@@ -49,4 +49,30 @@ extension API {
             }
         })
     }
+
+    // v1.7 splits the update check in two: get_update_ticket returns an action
+    // ticket (as `data`, a plain string) that must then be passed to get_updates
+    // as `t`. Calling get_updates without it yields "invalid update ticket".
+    static func getUpdateTicket(success: @escaping (_ ticket: String) -> Void, fail: @escaping (_ error: String, _ code: String) -> Void) {
+        let request = post(.getUpdateTicket)
+        quickCheckForErrors(request, completion: { ok, hasError, errorCode in
+            if ok {
+                request.responseJSON { response in
+                    switch response.result {
+                    case .success(let value):
+                        let ticket = JSON(value)["data"].stringValue
+                        if ticket.isEmpty {
+                            fail("Cannot connect".localized(), "")
+                        } else {
+                            success(ticket)
+                        }
+                    case .failure(let error):
+                        fail(error.localizedDescription, "")
+                    }
+                }
+            } else {
+                fail(hasError ?? "Cannot connect".localized(), errorCode ?? "")
+            }
+        })
+    }
 }

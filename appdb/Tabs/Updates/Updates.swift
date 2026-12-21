@@ -72,7 +72,7 @@ class Updates: LoadingTableView {
     func checkUpdates() {
         isLoading = true
         if Preferences.deviceIsLinked {
-            self.getUpdates("", done: { [weak self] error in
+            let handleResult: (String?) -> Void = { [weak self] error in
                 guard let self = self else { return }
 
                 if let error = error {
@@ -91,6 +91,15 @@ class Updates: LoadingTableView {
                         self.state = .done
                     }
                 }
+            }
+
+            // v1.7: fetch an update ticket first, then poll get_updates with it.
+            API.getUpdateTicket(success: { [weak self] ticket in
+                self?.getUpdates(ticket, done: handleResult)
+            }, fail: { [weak self] error, _ in
+                guard let self = self else { return }
+                self.cleanup()
+                self.showErrorMessage(text: "Cannot connect".localized(), secondaryText: error, animated: self.animated)
             })
         } else {
             self.cleanup()
