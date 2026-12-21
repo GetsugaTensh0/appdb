@@ -205,9 +205,18 @@ extension API {
             fail("Couldn't find content with id %@ in our database".localizedFormat(identifier))
             return
         }
-        var parameters: [String: Any] = [
-            "universal_object_identifier": value
-        ]
+        // universal_gateway resolves public content only by the 40-char UOID.
+        // An internal/legacy integer id (e.g. from an `appdb-ios://?trackid=<id>`
+        // deep link) must be sent as `id` — sending it as universal_object_identifier
+        // makes the server reply ERROR_APP_IS_NOT_FOUND.
+        var parameters: [String: Any] = [:]
+        if isUniversalObjectIdentifier(value) {
+            parameters["universal_object_identifier"] = value
+        } else if let numericId = Int(value) {
+            parameters["id"] = numericId
+        } else {
+            parameters["universal_object_identifier"] = value
+        }
         let privateId = internalId.trimmingCharacters(in: .whitespacesAndNewlines)
         if !privateId.isEmpty {
             parameters["id"] = Int(privateId) ?? (privateId as Any)
