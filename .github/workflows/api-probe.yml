@@ -1,0 +1,51 @@
+name: API Probe
+on:
+  push:
+    branches: [ probe/api-live-check ]
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe appdb v1.7 public endpoints
+        run: |
+          set +e
+          BASE="https://api.dbservices.to/v1.7"
+          UA="appdb iOS Client v2.0.0"
+          call() {
+            local name="$1"; local path="$2"; shift 2
+            local code
+            code=$(curl -sS -o "/tmp/$name.json" -w '%{http_code}' -X POST "$BASE/$path/" -H "User-Agent: $UA" "$@")
+            echo "######## $path  HTTP $code  bytes=$(wc -c < /tmp/$name.json) ########"
+          }
+
+          call search search_index --data-urlencode lang=en --data-urlencode brand=appdb --data-urlencode name=youtube --data-urlencode length=5 --data-urlencode compatibility=ios
+          echo "--- search summary ---"
+          jq '{success, total, firstError: .errors[0], data0_keys: (.data[0] // {} | keys)}' /tmp/search.json 2>/dev/null || head -c 2000 /tmp/search.json
+          echo; echo "--- search data[0] raw (6k) ---"; head -c 6000 /tmp/search.json; echo
+
+          UOID=$(jq -r '.data[0].universal_object_identifier // empty' /tmp/search.json 2>/dev/null)
+          INTID=$(jq -r '.data[0].id // empty' /tmp/search.json 2>/dev/null)
+          echo "=== extracted UOID='$UOID'  INTID='$INTID' ==="
+
+          call gateway universal_gateway --data-urlencode lang=en --data-urlencode brand=appdb --data-urlencode universal_object_identifier="$UOID"
+          echo "--- gateway summary ---"
+          jq '{success, total, firstError: .errors[0], data_keys: (.data // {} | keys), object_keys: (.data.object // {} | keys), installation_ticket: .data.installation_ticket, download_ticket: .data.download_ticket}' /tmp/gateway.json 2>/dev/null || head -c 2000 /tmp/gateway.json
+          echo; echo "--- gateway raw (9k) ---"; head -c 9000 /tmp/gateway.json; echo
+
+          echo "=== gateway by INTID only (does it accept id without uoid?) ==="
+          call gateway_id universal_gateway --data-urlencode lang=en --data-urlencode brand=appdb --data-urlencode id="$INTID"
+          jq '{success, firstError: .errors[0], hasObject: (.data.object != null)}' /tmp/gateway_id.json 2>/dev/null || head -c 1500 /tmp/gateway_id.json; echo
+
+          call promotions get_promotions --data-urlencode lang=en --data-urlencode brand=appdb
+          echo "--- promotions summary ---"
+          jq '{success, firstError: .errors[0], data_type: (.data | type), count: (.data | if type=="array" then length else (keys|length) end), sample_keys: (.data[0] // .data // {} | if type=="object" then keys else . end)}' /tmp/promotions.json 2>/dev/null || head -c 2000 /tmp/promotions.json; echo
+
+          call genres list_genres --data-urlencode lang=en --data-urlencode brand=appdb --data-urlencode type=ios
+          echo "--- genres summary ---"
+          jq '{success, firstError: .errors[0], count: (.data | length), data0: .data[0]}' /tmp/genres.json 2>/dev/null || head -c 2000 /tmp/genres.json; echo
+
+          call news get_pages --data-urlencode lang=en --data-urlencode brand=appdb --data-urlencode category=news --data-urlencode length=3
+          echo "--- news summary ---"
+          jq '{success, firstError: .errors[0], count: (.data | length), data0_keys: (.data[0] // {} | keys)}' /tmp/news.json 2>/dev/null || head -c 2000 /tmp/news.json; echo
+          echo "PROBE DONE"
